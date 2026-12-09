@@ -7,16 +7,16 @@
   <style>
     :root {
       --bg: #0f172a;
-      --card: rgba(30, 41, 59, 0.9);
-      --subcard: rgba(11, 17, 32, 0.92);
+      --card: rgba(15, 23, 42, 0.84);
+      --subcard: rgba(15, 23, 42, 0.9);
       --text: #f8fafc;
-      --muted: #cbd5e1;
+      --muted: #e2e8f0;
       --accent: #38bdf8;
       --accent-dark: #0284c7;
       --green: #34d399;
-      --border: rgba(148, 163, 184, 0.28);
-      --warn-bg: rgba(250, 204, 21, 0.16);
-      --warn-border: rgba(250, 204, 21, 0.45);
+      --border: rgba(148, 163, 184, 0.35);
+      --warn-bg: rgba(250, 204, 21, 0.18);
+      --warn-border: rgba(250, 204, 21, 0.5);
     }
 
     * { box-sizing: border-box; }
@@ -36,12 +36,12 @@
       min-height: 100vh;
     }
 
-    /* Soft dark vignette over the map so cards and text stay high-contrast */
+    /* Light-to-medium tint so the map snippet stays visible behind cards */
     body::before {
       content: "";
       position: fixed;
       inset: 0;
-      background: radial-gradient(circle at top, rgba(15, 23, 42, 0.58), rgba(15, 23, 42, 0.82));
+      background: rgba(15, 23, 42, 0.38);
       pointer-events: none;
       z-index: 0;
     }
@@ -55,9 +55,9 @@
 
     .badge-top {
       display: inline-block;
-      background: rgba(56, 189, 248, 0.18);
+      background: rgba(15, 23, 42, 0.85);
       color: var(--accent);
-      border: 1px solid rgba(56, 189, 248, 0.4);
+      border: 1px solid rgba(56, 189, 248, 0.45);
       padding: 4px 10px;
       border-radius: 999px;
       font-size: 0.78rem;
@@ -70,13 +70,13 @@
     h1 {
       margin: 0 0 6px;
       font-size: 1.85rem;
-      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
     }
 
     .subtitle {
       color: var(--muted);
       margin: 0 0 18px;
-      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
     }
 
     .loc-bar {
@@ -85,8 +85,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      background: rgba(15, 23, 42, 0.78);
-      backdrop-filter: blur(8px);
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(6px);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 9px 13px;
@@ -97,7 +97,7 @@
 
     .card {
       background: var(--card);
-      backdrop-filter: blur(10px);
+      backdrop-filter: blur(8px);
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 20px;
@@ -124,7 +124,7 @@
       padding: 10px 12px;
       border-radius: 8px;
       border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.88);
+      background: rgba(15, 23, 42, 0.92);
       color: var(--text);
       font-size: 0.96rem;
     }
@@ -136,7 +136,7 @@
 
     .hint {
       font-size: 0.78rem;
-      color: #94a3b8;
+      color: #cbd5e1;
       margin-top: 4px;
     }
 
@@ -232,7 +232,7 @@
 
     .stat-label {
       font-size: 0.75rem;
-      color: #94a3b8;
+      color: #cbd5e1;
       text-transform: uppercase;
       letter-spacing: 0.04em;
     }
@@ -268,19 +268,19 @@
 
     .leg-meta {
       font-size: 0.85rem;
-      color: #94a3b8;
+      color: #cbd5e1;
     }
 
     .leg-route-line {
       font-size: 0.92rem;
-      color: #f1f5f9;
+      color: #f8fafc;
       margin-bottom: 6px;
       font-weight: 600;
     }
 
     .leg-coords {
       font-size: 0.82rem;
-      color: #94a3b8;
+      color: #cbd5e1;
       margin-bottom: 12px;
     }
 
@@ -311,12 +311,12 @@
     .btn-link:hover { background: #0369a1; }
 
     .btn-secondary {
-      background: transparent;
+      background: rgba(15, 23, 42, 0.7);
       color: var(--text);
       border: 1px solid var(--border);
     }
 
-    .btn-secondary:hover { background: rgba(255, 255, 255, 0.08); }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.1); }
 
     .notice {
       background: var(--warn-bg);
@@ -443,24 +443,33 @@
     const STORAGE_KEY = "family_rv_planner_profile_geoapify";
     const RV_PACE_MULTIPLIER = 1.15;
 
-    function buildLocationMapBgUrl(lat, lng, zoom = 11) {
+    function buildLocationMapBgUrl(lat, lng, zoom = 10) {
       const w = Math.min(1280, Math.max(640, window.innerWidth || 1024));
       const h = Math.min(900, Math.max(480, window.innerHeight || 768));
-      const marker = encodeURIComponent(`lonlat:${lng.toFixed(5)},${lat.toFixed(5)};type:awesome;color:%2338bdf8;size:medium`);
-      return `https://maps.geoapify.com/v1/staticmap?style=osm-bright-dark&width=${w}&height=${h}&center=lonlat:${lng.toFixed(5)},${lat.toFixed(5)}&zoom=${zoom}&marker=${marker}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
+      return `https://maps.geoapify.com/v1/staticmap?style=osm-bright-grey&width=${w}&height=${h}&center=lonlat:${lng.toFixed(5)},${lat.toFixed(5)}&zoom=${zoom}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
     }
 
-    function setBackgroundMap(lat, lng, statusText, zoom = 11) {
+    function setBackgroundMap(lat, lng, statusText, zoom = 10) {
       const url = buildLocationMapBgUrl(lat, lng, zoom);
-      document.body.style.backgroundImage = `url("${url}")`;
-      const statusEl = document.getElementById("bg-status");
-      if (statusEl && statusText) statusEl.textContent = statusText;
+      const img = new Image();
+      img.onload = () => {
+        document.body.style.backgroundImage = `url("${url}")`;
+        const statusEl = document.getElementById("bg-status");
+        if (statusEl && statusText) statusEl.textContent = statusText;
+      };
+      img.onerror = () => {
+        const statusEl = document.getElementById("bg-status");
+        if (statusEl) {
+          statusEl.textContent = "Background map unavailable (check Geoapify static map access/restrictions)";
+        }
+      };
+      img.src = url;
     }
 
     function applyCurrentLocationBackground() {
       const statusEl = document.getElementById("bg-status");
       if (!navigator.geolocation) {
-        setBackgroundMap(24.9243, -80.6278, "Background map: default view (GPS unavailable)", 10);
+        setBackgroundMap(24.9243, -80.6278, "Background map: Florida Keys default view (GPS unavailable)", 9);
         return;
       }
       if (statusEl) statusEl.textContent = "Background map: locating your position...";
@@ -471,11 +480,11 @@
             latitude,
             longitude,
             `Background map: centered near (${latitude.toFixed(3)}, ${longitude.toFixed(3)})`,
-            11
+            10
           );
         },
         () => {
-          setBackgroundMap(24.9243, -80.6278, "Background map: default view (allow location for live map)", 10);
+          setBackgroundMap(24.9243, -80.6278, "Background map: Florida Keys default view (allow location for live map)", 9);
         },
         { timeout: 6000 }
       );
