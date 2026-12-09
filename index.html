@@ -7,8 +7,8 @@
   <style>
     :root {
       --bg: #0f172a;
-      --card: rgba(15, 23, 42, 0.84);
-      --subcard: rgba(15, 23, 42, 0.9);
+      --card: rgba(15, 23, 42, 0.86);
+      --subcard: rgba(15, 23, 42, 0.92);
       --text: #f8fafc;
       --muted: #e2e8f0;
       --accent: #38bdf8;
@@ -19,7 +19,9 @@
       --warn-border: rgba(250, 204, 21, 0.5);
     }
 
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
 
     body {
       margin: 0;
@@ -85,7 +87,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      background: rgba(15, 23, 42, 0.84);
+      background: rgba(15, 23, 42, 0.86);
       backdrop-filter: blur(6px);
       border: 1px solid var(--border);
       border-radius: 10px;
@@ -110,7 +112,9 @@
       gap: 14px;
     }
 
-    .full { grid-column: 1 / -1; }
+    .full {
+      grid-column: 1 / -1;
+    }
 
     label {
       display: block;
@@ -119,7 +123,8 @@
       margin-bottom: 6px;
     }
 
-    input, select {
+    input,
+    select {
       width: 100%;
       padding: 10px 12px;
       border-radius: 8px;
@@ -129,7 +134,8 @@
       font-size: 0.96rem;
     }
 
-    input:focus, select:focus {
+    input:focus,
+    select:focus {
       outline: 2px solid var(--accent);
       border-color: var(--accent);
     }
@@ -150,6 +156,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
       margin-bottom: 10px;
     }
 
@@ -180,7 +187,9 @@
       font-weight: 600;
     }
 
-    .btn-remove:hover { background: rgba(248, 113, 113, 0.12); }
+    .btn-remove:hover {
+      background: rgba(248, 113, 113, 0.12);
+    }
 
     details {
       margin-top: 14px;
@@ -209,8 +218,23 @@
       cursor: pointer;
     }
 
-    button.primary:hover { background: #7dd3fc; }
-    button.primary:disabled { opacity: 0.6; cursor: wait; }
+    button.primary:hover {
+      background: #7dd3fc;
+    }
+
+    button.primary:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+
+    .results-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
 
     .overview-bar {
       display: flex;
@@ -290,7 +314,8 @@
       gap: 8px;
     }
 
-    .btn-link, .btn-secondary {
+    .btn-link,
+    .btn-secondary {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -308,15 +333,19 @@
       border: 1px solid transparent;
     }
 
-    .btn-link:hover { background: #0369a1; }
+    .btn-link:hover {
+      background: #0369a1;
+    }
 
     .btn-secondary {
-      background: rgba(15, 23, 42, 0.7);
+      background: rgba(15, 23, 42, 0.75);
       color: var(--text);
       border: 1px solid var(--border);
     }
 
-    .btn-secondary:hover { background: rgba(255, 255, 255, 0.1); }
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
 
     .notice {
       background: var(--warn-bg);
@@ -328,7 +357,9 @@
       margin-top: 14px;
     }
 
-    .hidden { display: none; }
+    .hidden {
+      display: none;
+    }
   </style>
 </head>
 <body>
@@ -422,12 +453,15 @@
         </div>
       </div>
 
-      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px;">
+      <div class="results-toolbar">
         <div>
           <strong id="route-title"></strong>
           <div id="rig-summary" style="font-size: 0.85rem; color: var(--muted);"></div>
         </div>
-        <button id="download-full-gpx" type="button" class="btn-secondary">Download Full Trip .GPX</button>
+        <div class="actions">
+          <button id="download-full-gpx" type="button" class="btn-secondary">Download Full Trip .GPX</button>
+          <button id="reset-trip-btn" type="button" class="btn-secondary">New Trip</button>
+        </div>
       </div>
 
       <div id="legs-container"></div>
@@ -468,25 +502,47 @@
       return out;
     }
 
-    function buildRouteMapBgUrl(points, statusLabel) {
-      const { w, h } = getMapSize();
-      const lineCoords = sampleRouteForBg(points, 75);
-      const geojsonObj = {
-        type: "Feature",
-        properties: {
-          linecolor: "#38bdf8",
-          linewidth: 5
-        },
-        geometry: {
-          type: "LineString",
-          coordinates: lineCoords
+    function encodePolyline(points) {
+      let lastLat = 0;
+      let lastLng = 0;
+      let result = "";
+
+      function encodeVal(val) {
+        let v = val < 0 ? ~(val << 1) : val << 1;
+        while (v >= 0x20) {
+          result += String.fromCharCode((0x20 | (v & 0x1f)) + 63);
+          v >>= 5;
         }
-      };
-      const encodedGeojson = encodeURIComponent(JSON.stringify(geojsonObj));
-      return {
-        url: `https://maps.geoapify.com/v1/staticmap?style=osm-bright-grey&width=${w}&height=${h}&geojson=${encodedGeojson}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`,
-        statusLabel
-      };
+        result += String.fromCharCode(v + 63);
+      }
+
+      for (const pt of points) {
+        const lat = Math.round(pt.lat * 1e5);
+        const lng = Math.round(pt.lng * 1e5);
+        encodeVal(lat - lastLat);
+        encodeVal(lng - lastLng);
+        lastLat = lat;
+        lastLng = lng;
+      }
+      return result;
+    }
+
+    function buildRouteMapBgUrl(points, originPt, destPt) {
+      const { w, h } = getMapSize();
+      const sampled = sampleRouteForBg(points, 80).map(([lng, lat]) => ({ lat, lng }));
+      const poly = encodeURIComponent(encodePolyline(sampled));
+      const geomParam = `polyline:${poly};linecolor:%2338bdf8;linewidth:5`;
+
+      const markerList = [];
+      if (originPt) {
+        markerList.push(`lonlat:${originPt.lng.toFixed(4)},${originPt.lat.toFixed(4)};color:%2334d399;size:medium`);
+      }
+      if (destPt) {
+        markerList.push(`lonlat:${destPt.lng.toFixed(4)},${destPt.lat.toFixed(4)};color:%23f87171;size:medium`);
+      }
+      const markersParam = markerList.length ? `&markers=${encodeURIComponent(markerList.join("|"))}` : "";
+
+      return `https://maps.geoapify.com/v1/staticmap?style=osm-bright-grey&width=${w}&height=${h}&geometry=${encodeURIComponent(geomParam)}${markersParam}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
     }
 
     function applyImageToBackground(url, statusText, fallbackLat, fallbackLng) {
@@ -523,12 +579,12 @@
       applyImageToBackground(url, statusText);
     }
 
-    function setRouteBackgroundMap(points, originPt, statusText) {
+    function setRouteBackgroundMap(points, originPt, destPt, statusText) {
       if (!points || points.length < 2) {
         if (originPt) setBackgroundMap(originPt.lat, originPt.lng, statusText, 10);
         return;
       }
-      const { url } = buildRouteMapBgUrl(points, statusText);
+      const url = buildRouteMapBgUrl(points, originPt, destPt);
       applyImageToBackground(url, statusText, originPt?.lat, originPt?.lng);
     }
 
