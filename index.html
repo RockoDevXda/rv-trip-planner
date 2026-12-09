@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Family RV Trip Planner — v2.0</title>
+  <title>Family RV Trip Planner — v2.1</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -14,6 +14,7 @@
       --accent: #38bdf8;
       --accent-dark: #0284c7;
       --green: #34d399;
+      --amber: #fbbf24;
       --border: #334155;
       --warn-bg: rgba(250, 204, 21, 0.12);
       --warn-border: rgba(250, 204, 21, 0.4);
@@ -31,7 +32,7 @@
     }
 
     .container {
-      max-width: 780px;
+      max-width: 800px;
       margin: 0 auto;
     }
 
@@ -89,7 +90,7 @@
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
-      font-size: 0.98rem;
+      font-size: 0.96rem;
     }
 
     input:focus, select:focus {
@@ -102,6 +103,48 @@
       color: var(--muted);
       margin-top: 4px;
     }
+
+    .stops-box {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .stops-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .stop-row {
+      display: grid;
+      grid-template-columns: 165px 1fr auto;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    @media (max-width: 600px) {
+      .stop-row {
+        grid-template-columns: 1fr auto;
+      }
+      .stop-row select {
+        grid-column: 1 / -1;
+      }
+    }
+
+    .btn-remove {
+      background: transparent;
+      color: #f87171;
+      border: 1px solid rgba(248, 113, 113, 0.4);
+      border-radius: 8px;
+      padding: 9px 11px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    .btn-remove:hover { background: rgba(248, 113, 113, 0.12); }
 
     details {
       margin-top: 14px;
@@ -178,7 +221,7 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
 
     .leg-title {
@@ -192,9 +235,16 @@
       color: var(--muted);
     }
 
+    .leg-route-line {
+      font-size: 0.92rem;
+      color: #e2e8f0;
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+
     .leg-coords {
-      font-size: 0.85rem;
-      color: #cbd5e1;
+      font-size: 0.82rem;
+      color: var(--muted);
       margin-bottom: 12px;
     }
 
@@ -247,9 +297,9 @@
 </head>
 <body>
   <div class="container">
-    <span class="badge-top">Version 2.0 · Full-Time Family</span>
+    <span class="badge-top">Version 2.1 · Family Stops &amp; Move Days</span>
     <h1>RV Trip Planner</h1>
-    <p class="subtitle">Start with 4 quick rig details, break long hauls into family-friendly move days, and load each leg into your map.</p>
+    <p class="subtitle">Start with 4 quick rig details, add overnight or family stops, split into move days, and load each leg into your map.</p>
 
     <form id="rv-form" class="card">
       <div class="grid">
@@ -283,10 +333,19 @@
             <option value="4" selected>4 hrs / day (Balanced move day)</option>
             <option value="5">5 hrs / day (Steady highway day)</option>
             <option value="6">6 hrs / day (Long haul)</option>
-            <option value="99">No split (Single leg)</option>
+            <option value="99">No extra split</option>
           </select>
-          <div class="hint">Splits multi-day trips automatically</div>
+          <div class="hint">Splits segments longer than this</div>
         </div>
+      </div>
+
+      <div class="stops-box">
+        <div class="stops-header">
+          <label style="margin: 0;">Overnight &amp; Family Stops (Optional, in order)</label>
+          <button type="button" id="add-stop-btn" class="btn-secondary">+ Add Stop</button>
+        </div>
+        <div id="stops-list"></div>
+        <div class="hint">Add campgrounds/overnights, groceries, dump/water, or kid breaks along the way.</div>
       </div>
 
       <details>
@@ -297,13 +356,13 @@
             <input id="origin" type="text" placeholder="e.g., Moab, UT" />
           </div>
           <div class="full">
-            <label for="stop-note">Move-Day Reminders (Saved in trip notes &amp; GPX)</label>
-            <input id="stop-note" type="text" placeholder="e.g., Groceries + dump before arrival, park before 4 PM" />
+            <label for="stop-note">Move-Day Reminders (Saved in trip summary &amp; GPX)</label>
+            <input id="stop-note" type="text" placeholder="e.g., Check pull-through length, arrive before 4 PM" />
           </div>
         </div>
       </details>
 
-      <button type="submit" class="primary">Plan Family Move Days &amp; Map Links</button>
+      <button type="submit" class="primary">Build Family Itinerary &amp; Map Links</button>
     </form>
 
     <section id="results" class="card hidden">
@@ -317,7 +376,7 @@
           <div class="stat-value" id="stat-duration">—</div>
         </div>
         <div class="stat-pill">
-          <div class="stat-label">Family Move Days</div>
+          <div class="stat-label">Planned Move Legs</div>
           <div class="stat-value" id="stat-days">—</div>
         </div>
       </div>
@@ -339,8 +398,38 @@
   </div>
 
   <script>
-    const STORAGE_KEY = "family_rv_planner_profile_v2";
+    const STORAGE_KEY = "family_rv_planner_profile_v21";
     const RV_PACE_MULTIPLIER = 1.15;
+
+    function addStopRow(type = "Overnight / Camp", location = "") {
+      const list = document.getElementById("stops-list");
+      const row = document.createElement("div");
+      row.className = "stop-row";
+      row.innerHTML = `
+        <select class="stop-type">
+          <option value="Overnight / Camp" ${type === "Overnight / Camp" ? "selected" : ""}>Overnight / Camp</option>
+          <option value="Groceries / Errands" ${type === "Groceries / Errands" ? "selected" : ""}>Groceries / Errands</option>
+          <option value="Dump / Fuel / Water" ${type === "Dump / Fuel / Water" ? "selected" : ""}>Dump / Fuel / Water</option>
+          <option value="Kid / Stretch Break" ${type === "Kid / Stretch Break" ? "selected" : ""}>Kid / Stretch Break</option>
+        </select>
+        <input type="text" class="stop-location" placeholder="City, park name, or address" value="${location.replace(/"/g, "&quot;")}" />
+        <button type="button" class="btn-remove" title="Remove stop">✕</button>
+      `;
+      row.querySelector(".btn-remove").addEventListener("click", () => row.remove());
+      list.appendChild(row);
+    }
+
+    document.getElementById("add-stop-btn").addEventListener("click", () => addStopRow());
+
+    function getConfiguredStops() {
+      const rows = Array.from(document.querySelectorAll("#stops-list .stop-row"));
+      return rows
+        .map((row) => ({
+          type: row.querySelector(".stop-type").value,
+          query: row.querySelector(".stop-location").value.trim()
+        }))
+        .filter((s) => s.query.length > 0);
+    }
 
     function loadSavedProfile() {
       try {
@@ -390,54 +479,55 @@
       });
     }
 
-    async function fetchRoadRoute(origin, dest) {
-      const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`;
+    async function fetchSegmentRoute(startPt, endPt) {
+      const url = `https://router.project-osrm.org/route/v1/driving/${startPt.lng},${startPt.lat};${endPt.lng},${endPt.lat}?overview=full&geometries=geojson`;
       const res = await fetch(url);
       if (!res.ok) throw new Error("Routing service unavailable right now.");
       const data = await res.json();
       if (!data.routes || !data.routes.length) {
-        throw new Error("No driving route found between those points.");
+        throw new Error(`No driving route found from ${startPt.label} to ${endPt.label}.`);
       }
       const route = data.routes[0];
-      const coords = route.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
       return {
         distanceMeters: route.distance,
         durationSeconds: route.duration * RV_PACE_MULTIPLIER,
-        points: coords
+        points: route.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }))
       };
     }
 
-    function splitRouteIntoLegs(points, totalDistanceMeters, totalDurationSeconds, maxHoursPerDay) {
-      const totalHours = totalDurationSeconds / 3600;
-      const numLegs = maxHoursPerDay >= 90 ? 1 : Math.max(1, Math.ceil(totalHours / maxHoursPerDay));
-      if (numLegs === 1 || points.length < 2) {
+    function splitSegmentIntoLegs(seg, startLabel, endLabel, maxHoursPerDay) {
+      const totalHours = seg.durationSeconds / 3600;
+      const numSubLegs = maxHoursPerDay >= 90 ? 1 : Math.max(1, Math.ceil(totalHours / maxHoursPerDay));
+      if (numSubLegs === 1 || seg.points.length < 2) {
         return [{
-          legNumber: 1,
-          points,
-          distanceMiles: totalDistanceMeters / 1609.344,
+          fromLabel: startLabel,
+          toLabel: endLabel,
+          points: seg.points,
+          distanceMiles: seg.distanceMeters / 1609.344,
           durationHours: totalHours
         }];
       }
 
-      const legs = [];
-      const totalPts = points.length;
-      for (let i = 0; i < numLegs; i++) {
-        const startIdx = Math.floor((i * (totalPts - 1)) / numLegs);
-        const endIdx = i === numLegs - 1
+      const subLegs = [];
+      const totalPts = seg.points.length;
+      for (let i = 0; i < numSubLegs; i++) {
+        const startIdx = Math.floor((i * (totalPts - 1)) / numSubLegs);
+        const endIdx = i === numSubLegs - 1
           ? totalPts - 1
-          : Math.floor(((i + 1) * (totalPts - 1)) / numLegs);
+          : Math.floor(((i + 1) * (totalPts - 1)) / numSubLegs);
 
-        const slice = points.slice(startIdx, endIdx + 1);
+        const slice = seg.points.slice(startIdx, endIdx + 1);
         const fraction = (endIdx - startIdx) / Math.max(1, totalPts - 1);
 
-        legs.push({
-          legNumber: i + 1,
+        subLegs.push({
+          fromLabel: i === 0 ? startLabel : `Split ${i} (${startLabel} → ${endLabel})`,
+          toLabel: i === numSubLegs - 1 ? endLabel : `Split ${i + 1} (${startLabel} → ${endLabel})`,
           points: slice,
-          distanceMiles: (totalDistanceMeters * fraction) / 1609.344,
+          distanceMiles: (seg.distanceMeters * fraction) / 1609.344,
           durationHours: totalHours * fraction
         });
       }
-      return legs;
+      return subLegs;
     }
 
     function sampleShapingPoints(points, count = 3) {
@@ -487,9 +577,13 @@
         .replace(/"/g, "&quot;");
     }
 
-    function buildGpx(title, rig, note, points) {
+    function buildGpx(title, rig, note, waypoints, points) {
       const step = Math.max(1, Math.floor(points.length / 400));
       const sampled = points.filter((_, idx) => idx === 0 || idx === points.length - 1 || idx % step === 0);
+
+      const wptXml = waypoints
+        .map((w) => `  <wpt lat="${w.lat.toFixed(5)}" lon="${w.lng.toFixed(5)}"><name>${escapeXml(w.label)}</name></wpt>`)
+        .join("\n");
 
       const trkpts = sampled
         .map((p) => `      <trkpt lat="${p.lat.toFixed(5)}" lon="${p.lng.toFixed(5)}"></trkpt>`)
@@ -498,11 +592,12 @@
       const desc = `Rig: ${rig.height}ft H, ${rig.length}ft L, ${rig.weight}lbs${note ? " | Notes: " + note : ""}`;
 
       return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="FamilyRVTripPlanner-v2">
+<gpx version="1.1" creator="FamilyRVTripPlanner-v2.1">
   <metadata>
     <name>${escapeXml(title)}</name>
     <desc>${escapeXml(desc)}</desc>
   </metadata>
+${wptXml}
   <trk>
     <name>${escapeXml(title)}</name>
     <trkseg>
@@ -539,6 +634,8 @@ ${trkpts}
       const destInput = document.getElementById("destination").value.trim();
       const originInput = document.getElementById("origin").value.trim();
       const stopNote = document.getElementById("stop-note").value.trim();
+      const configuredStops = getConfiguredStops();
+
       const profile = {
         height: parseFloat(document.getElementById("height").value),
         length: parseFloat(document.getElementById("length").value),
@@ -550,59 +647,89 @@ ${trkpts}
 
       const btn = e.target.querySelector("button[type='submit']");
       btn.disabled = true;
-      btn.textContent = "Calculating Family Move Days...";
+      btn.textContent = "Building Family Itinerary...";
 
       try {
         const origin = originInput ? await geocodePlace(originInput) : await getCurrentLocation();
+        const geocodedStops = [];
+        for (const s of configuredStops) {
+          const loc = await geocodePlace(s.query);
+          geocodedStops.push({ ...loc, label: `[${s.type}] ${loc.label}` });
+        }
         const dest = await geocodePlace(destInput);
-        const route = await fetchRoadRoute(origin, dest);
-        const legs = splitRouteIntoLegs(route.points, route.distanceMeters, route.durationSeconds, profile.maxHours);
 
-        const totalMiles = route.distanceMeters / 1609.344;
-        const totalHours = route.durationSeconds / 3600;
+        const chain = [
+          { ...origin, label: `Start: ${origin.label}` },
+          ...geocodedStops,
+          { ...dest, label: `Destination: ${dest.label}` }
+        ];
+
+        let totalMeters = 0;
+        let totalSeconds = 0;
+        let combinedPoints = [];
+        const allLegs = [];
+
+        for (let i = 0; i < chain.length - 1; i++) {
+          const fromPt = chain[i];
+          const toPt = chain[i + 1];
+          const seg = await fetchSegmentRoute(fromPt, toPt);
+          totalMeters += seg.distanceMeters;
+          totalSeconds += seg.durationSeconds;
+
+          if (i === 0) {
+            combinedPoints = combinedPoints.concat(seg.points);
+          } else {
+            combinedPoints = combinedPoints.concat(seg.points.slice(1));
+          }
+
+          const splitLegs = splitSegmentIntoLegs(seg, fromPt.label, toPt.label, profile.maxHours);
+          allLegs.push(...splitLegs);
+        }
+
+        const totalMiles = totalMeters / 1609.344;
+        const totalHours = totalSeconds / 3600;
 
         document.getElementById("stat-distance").textContent = `${Math.round(totalMiles).toLocaleString()} mi`;
         document.getElementById("stat-duration").textContent = formatHours(totalHours);
-        document.getElementById("stat-days").textContent = `${legs.length} ${legs.length === 1 ? "Day" : "Days"}`;
+        document.getElementById("stat-days").textContent = `${allLegs.length} ${allLegs.length === 1 ? "Leg" : "Legs"}`;
 
         document.getElementById("route-title").textContent = `${origin.label} → ${dest.label}`;
         document.getElementById("rig-summary").textContent =
           `Rig: ${profile.height} ft H · ${profile.length} ft L · ${profile.weight.toLocaleString()} lbs` +
           (stopNote ? ` · Notes: ${stopNote}` : "");
 
-        currentTripSlug = `rv-trip-v2-${dest.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-        currentFullGpx = buildGpx(`${origin.label} to ${dest.label}`, profile, stopNote, route.points);
+        currentTripSlug = `rv-trip-v21-${dest.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+        currentFullGpx = buildGpx(`${origin.label} to ${dest.label}`, profile, stopNote, chain, combinedPoints);
 
         const legsContainer = document.getElementById("legs-container");
         legsContainer.innerHTML = "";
 
-        legs.forEach((leg) => {
+        allLegs.forEach((leg, idx) => {
+          const legNum = idx + 1;
           const startPt = leg.points[0];
           const endPt = leg.points[leg.points.length - 1];
-          const legLabel = legs.length === 1
-            ? "Single Move Day"
-            : `Day ${leg.legNumber} of ${legs.length}`;
 
           const card = document.createElement("div");
           card.className = "leg-card";
           card.innerHTML = `
             <div class="leg-header">
-              <div class="leg-title">${legLabel}</div>
+              <div class="leg-title">Leg ${legNum} of ${allLegs.length}</div>
               <div class="leg-meta">${Math.round(leg.distanceMiles)} mi · ~${formatHours(leg.durationHours)} RV pace</div>
             </div>
+            <div class="leg-route-line">${escapeXml(leg.fromLabel)} → ${escapeXml(leg.toLabel)}</div>
             <div class="leg-coords">
-              Start: (${startPt.lat.toFixed(3)}, ${startPt.lng.toFixed(3)}) → Stopover/End: (${endPt.lat.toFixed(3)}, ${endPt.lng.toFixed(3)})
+              Coords: (${startPt.lat.toFixed(3)}, ${startPt.lng.toFixed(3)}) → (${endPt.lat.toFixed(3)}, ${endPt.lng.toFixed(3)})
             </div>
             <div class="actions">
-              <a class="btn-link" href="${buildGoogleMapsUrl(leg.points)}" target="_blank" rel="noopener noreferrer">Open Day ${leg.legNumber} in Google Maps</a>
-              <a class="btn-link" href="${buildAppleMapsUrl(leg.points)}" target="_blank" rel="noopener noreferrer">Open Day ${leg.legNumber} in Apple Maps</a>
-              <button type="button" class="btn-secondary leg-gpx-btn">Day ${leg.legNumber} .GPX</button>
+              <a class="btn-link" href="${buildGoogleMapsUrl(leg.points)}" target="_blank" rel="noopener noreferrer">Open Leg ${legNum} in Google Maps</a>
+              <a class="btn-link" href="${buildAppleMapsUrl(leg.points)}" target="_blank" rel="noopener noreferrer">Open Leg ${legNum} in Apple Maps</a>
+              <button type="button" class="btn-secondary leg-gpx-btn">Leg ${legNum} .GPX</button>
             </div>
           `;
 
           card.querySelector(".leg-gpx-btn").addEventListener("click", () => {
-            const legGpx = buildGpx(`${dest.label} - Day ${leg.legNumber}`, profile, stopNote, leg.points);
-            downloadGpxFile(`${currentTripSlug}-day-${leg.legNumber}.gpx`, legGpx);
+            const legGpx = buildGpx(`${dest.label} - Leg ${legNum}`, profile, stopNote, [startPt, endPt], leg.points);
+            downloadGpxFile(`${currentTripSlug}-leg-${legNum}.gpx`, legGpx);
           });
 
           legsContainer.appendChild(card);
@@ -610,10 +737,10 @@ ${trkpts}
 
         document.getElementById("results").classList.remove("hidden");
       } catch (err) {
-        alert(err.message || "Unable to plan route.");
+        alert(err.message || "Unable to plan itinerary.");
       } finally {
         btn.disabled = false;
-        btn.textContent = "Plan Family Move Days & Map Links";
+        btn.textContent = "Build Family Itinerary & Map Links";
       }
     });
 
