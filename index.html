@@ -36,12 +36,12 @@
       min-height: 100vh;
     }
 
-    /* Light-to-medium tint so the map snippet stays visible behind cards */
+    /* Light-to-medium tint so the map snippet and route line stay visible behind cards */
     body::before {
       content: "";
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.38);
+      background: rgba(15, 23, 42, 0.36);
       pointer-events: none;
       z-index: 0;
     }
@@ -443,14 +443,53 @@
     const STORAGE_KEY = "family_rv_planner_profile_geoapify";
     const RV_PACE_MULTIPLIER = 1.15;
 
-    function buildLocationMapBgUrl(lat, lng, zoom = 10) {
+    function getMapSize() {
       const w = Math.min(1280, Math.max(640, window.innerWidth || 1024));
       const h = Math.min(900, Math.max(480, window.innerHeight || 768));
+      return { w, h };
+    }
+
+    function buildLocationMapBgUrl(lat, lng, zoom = 10) {
+      const { w, h } = getMapSize();
       return `https://maps.geoapify.com/v1/staticmap?style=osm-bright-grey&width=${w}&height=${h}&center=lonlat:${lng.toFixed(5)},${lat.toFixed(5)}&zoom=${zoom}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
     }
 
-    function setBackgroundMap(lat, lng, statusText, zoom = 10) {
-      const url = buildLocationMapBgUrl(lat, lng, zoom);
+    function sampleRouteForBg(points, maxPts = 75) {
+      if (!Array.isArray(points) || points.length === 0) return [];
+      if (points.length <= maxPts) {
+        return points.map((p) => [+p.lng.toFixed(4), +p.lat.toFixed(4)]);
+      }
+      const out = [];
+      const step = (points.length - 1) / (maxPts - 1);
+      for (let i = 0; i < maxPts; i++) {
+        const pt = points[Math.round(i * step)];
+        out.push([+pt.lng.toFixed(4), +pt.lat.toFixed(4)]);
+      }
+      return out;
+    }
+
+    function buildRouteMapBgUrl(points, statusLabel) {
+      const { w, h } = getMapSize();
+      const lineCoords = sampleRouteForBg(points, 75);
+      const geojsonObj = {
+        type: "Feature",
+        properties: {
+          linecolor: "#38bdf8",
+          linewidth: 5
+        },
+        geometry: {
+          type: "LineString",
+          coordinates: lineCoords
+        }
+      };
+      const encodedGeojson = encodeURIComponent(JSON.stringify(geojsonObj));
+      return {
+        url: `https://maps.geoapify.com/v1/staticmap?style=osm-bright-grey&width=${w}&height=${h}&geojson=${encodedGeojson}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`,
+        statusLabel
+      };
+    }
+
+    function applyImageToBackground(url, statusText, fallbackLat, fallbackLng) {
       const img = new Image();
       img.onload = () => {
         document.body.style.backgroundImage = `url("${url}")`;
@@ -458,12 +497,39 @@
         if (statusEl && statusText) statusEl.textContent = statusText;
       };
       img.onerror = () => {
+        if (typeof fallbackLat === "number" && typeof fallbackLng === "number") {
+          const fallbackUrl = buildLocationMapBgUrl(fallbackLat, fallbackLng, 10);
+          const fbImg = new Image();
+          fbImg.onload = () => {
+            document.body.style.backgroundImage = `url("${fbImg.src}")`;
+            const statusEl = document.getElementById("bg-status");
+            if (statusEl) {
+              statusEl.textContent = "Background map: centered on corridor start (route overlay fallback)";
+            }
+          };
+          fbImg.src = fallbackUrl;
+          return;
+        }
         const statusEl = document.getElementById("bg-status");
         if (statusEl) {
           statusEl.textContent = "Background map unavailable (check Geoapify static map access/restrictions)";
         }
       };
       img.src = url;
+    }
+
+    function setBackgroundMap(lat, lng, statusText, zoom = 10) {
+      const url = buildLocationMapBgUrl(lat, lng, zoom);
+      applyImageToBackground(url, statusText);
+    }
+
+    function setRouteBackgroundMap(points, originPt, statusText) {
+      if (!points || points.length < 2) {
+        if (originPt) setBackgroundMap(originPt.lat, originPt.lng, statusText, 10);
+        return;
+      }
+      const { url } = buildRouteMapBgUrl(points, statusText);
+      applyImageToBackground(url, statusText, originPt?.lat, originPt?.lng);
     }
 
     function applyCurrentLocationBackground() {
@@ -780,8 +846,6 @@ ${trkpts}
         }
         const dest = await geocodePlace(destInput);
 
-        setBackgroundMap(origin.lat, origin.lng, `Background map: centered on ${origin.label}`, 10);
-
         const chain = [
           { ...origin, label: `Start: ${origin.label}` },
           ...geocodedStops,
@@ -810,6 +874,12 @@ ${trkpts}
           const splitLegs = splitSegmentIntoLegs(seg, fromPt.label, toPt.label, profile.maxHours);
           allLegs.push(...splitLegs);
         }
+
+        setRouteBackgroundMap(
+          combinedPoints,
+          origin,
+          `Background map: showing planned route (${origin.label} → ${dest.label})`
+        );
 
         const totalMiles = totalMeters / 1609.344;
         const totalHours = totalSeconds / 3600;
