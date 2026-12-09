@@ -1,0 +1,44 @@
+const GEOAPIFY_API_KEY = "YOUR_GEOAPIFY_API_KEY_HERE";
+
+// Convert lbs -> metric tonnes (1 short ton = 0.907185 metric tonnes)
+function pickGeoapifyMode(rig) {
+  const tonnes = (rig.weight || 0) * 0.000907185;
+  const meters = (rig.length || 0) * 0.3048;
+
+  if (meters > 16.5) return "long_truck";
+  if (tonnes <= 3.5) return "light_truck";
+  if (tonnes <= 7.5) return "medium_truck";
+  if (tonnes <= 22) return "truck";
+  return "heavy_truck";
+}
+
+async function fetchSegmentRoute(startPt, endPt, rig) {
+  const mode = pickGeoapifyMode(rig);
+  const waypoints = `${startPt.lat},${startPt.lng}|${endPt.lat},${endPt.lng}`;
+  const url = `https://api.geoapify.com/v1/routing?waypoints=${encodeURIComponent(waypoints)}&mode=${encodeURIComponent(mode)}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
+
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Geoapify routing request failed.");
+  const data = await res.json();
+
+  const feature = data.features && data.features[0];
+  if (!feature) {
+    throw new Error(`No route returned from ${startPt.label} to ${endPt.label}.`);
+  }
+
+  const coords = [];
+  const geom = feature.geometry;
+  if (geom.type === "LineString") {
+    for (const [lng, lat] of geom.coordinates) coords.push({ lat, lng });
+  } else if (geom.type === "MultiLineString") {
+    for (const line of geom.coordinates) {
+      for (const [lng, lat] of line) coords.push({ lat, lng });
+    }
+  }
+
+  return {
+    distanceMeters: feature.properties.distance,
+    durationSeconds: feature.properties.time * RV_PACE_MULTIPLIER,
+    points: coords
+  };
+}
