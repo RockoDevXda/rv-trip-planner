@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Family RV Trip Planner — v2.1</title>
+  <title>Family RV Trip Planner — Geoapify Edition</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -14,7 +14,6 @@
       --accent: #38bdf8;
       --accent-dark: #0284c7;
       --green: #34d399;
-      --amber: #fbbf24;
       --border: #334155;
       --warn-bg: rgba(250, 204, 21, 0.12);
       --warn-border: rgba(250, 204, 21, 0.4);
@@ -119,7 +118,7 @@
 
     .stop-row {
       display: grid;
-      grid-template-columns: 165px 1fr auto;
+      grid-template-columns: 175px 1fr auto;
       gap: 8px;
       align-items: center;
       margin-bottom: 8px;
@@ -297,7 +296,7 @@
 </head>
 <body>
   <div class="container">
-    <span class="badge-top">Version 2.1 · Family Stops &amp; Move Days</span>
+    <span class="badge-top">Full-Time Family · Geoapify</span>
     <h1>RV Trip Planner</h1>
     <p class="subtitle">Start with 4 quick rig details, add overnight or family stops, split into move days, and load each leg into your map.</p>
 
@@ -392,13 +391,14 @@
       <div id="legs-container"></div>
 
       <div class="notice">
-        <strong>RV Safety &amp; Map Handoff Note:</strong> Consumer Google Maps and Apple Maps do not enforce custom RV height, weight, or propane rules once opened, and tapping <em>Recalculate</em> inside those apps can switch back to a car route. Always verify low bridges, steep grades, and parkway restrictions before rolling.
+        <strong>RV Safety &amp; Map Handoff Note:</strong> Geoapify truck modes apply fixed weight/length/height brackets and rely on underlying map data; consumer Google Maps and Apple Maps do not enforce custom RV rules after handoff. Always double-check low clearances, steep grades, and local restrictions.
       </div>
     </section>
   </div>
 
   <script>
-    const STORAGE_KEY = "family_rv_planner_profile_v21";
+    const GEOAPIFY_API_KEY = "8409da29ee054bc3a3253f08bc8ee64c";
+    const STORAGE_KEY = "family_rv_planner_profile_geoapify";
     const RV_PACE_MULTIPLIER = 1.15;
 
     function addStopRow(type = "Overnight / Camp", location = "") {
@@ -449,16 +449,18 @@
     }
 
     async function geocodePlace(query) {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
-      const res = await fetch(url, { headers: { "Accept": "application/json" } });
-      if (!res.ok) throw new Error("Geocoding failed. Try again in a moment.");
+      const url = `https://api.geoapify.com/v1/geocode/search?text=${encodeURIComponent(query)}&limit=1&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Geoapify geocoding request failed.");
       const data = await res.json();
-      if (!data.length) throw new Error(`Could not find "${query}". Try adding a city or state.`);
-      return {
-        lat: parseFloat(data[0].lat),
-        lng: parseFloat(data[0].lon),
-        label: data[0].display_name.split(",").slice(0, 2).join(",").trim()
-      };
+      const feat = data.features && data.features[0];
+      if (!feat || !feat.geometry || !feat.geometry.coordinates) {
+        throw new Error(`Could not find "${query}". Try adding a city or state.`);
+      }
+      const [lng, lat] = feat.geometry.coordinates;
+      const props = feat.properties || {};
+      const label = props.city || props.name || props.formatted?.split(",")[0] || query;
+      return { lat, lng, label };
     }
 
     function getCurrentLocation() {
@@ -479,19 +481,45 @@
       });
     }
 
-    async function fetchSegmentRoute(startPt, endPt) {
-      const url = `https://router.project-osrm.org/route/v1/driving/${startPt.lng},${startPt.lat};${endPt.lng},${endPt.lat}?overview=full&geometries=geojson`;
+    function pickGeoapifyMode(rig) {
+      const tonnes = (rig.weight || 0) * 0.000907185;
+      const meters = (rig.length || 0) * 0.3048;
+
+      if (meters > 16.5) return "long_truck";
+      if (tonnes <= 3.5) return "light_truck";
+      if (tonnes <= 7.5) return "medium_truck";
+      if (tonnes <= 22) return "truck";
+      return "heavy_truck";
+    }
+
+    async function fetchSegmentRoute(startPt, endPt, rig) {
+      const mode = pickGeoapifyMode(rig);
+      const waypoints = `${startPt.lat},${startPt.lng}|${endPt.lat},${endPt.lng}`;
+      const url = `https://api.geoapify.com/v1/routing?waypoints=${encodeURIComponent(waypoints)}&mode=${encodeURIComponent(mode)}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
+
       const res = await fetch(url);
-      if (!res.ok) throw new Error("Routing service unavailable right now.");
+      if (!res.ok) throw new Error("Geoapify routing request failed.");
       const data = await res.json();
-      if (!data.routes || !data.routes.length) {
-        throw new Error(`No driving route found from ${startPt.label} to ${endPt.label}.`);
+      const feature = data.features && data.features[0];
+      if (!feature || !feature.properties) {
+        throw new Error(`No route returned from ${startPt.label} to ${endPt.label}.`);
       }
-      const route = data.routes[0];
+
+      const coords = [];
+      const geom = feature.geometry;
+      if (geom && geom.type === "LineString") {
+        for (const [lng, lat] of geom.coordinates) coords.push({ lat, lng });
+      } else if (geom && geom.type === "MultiLineString") {
+        for (const line of geom.coordinates) {
+          for (const [lng, lat] of line) coords.push({ lat, lng });
+        }
+      }
+
       return {
-        distanceMeters: route.distance,
-        durationSeconds: route.duration * RV_PACE_MULTIPLIER,
-        points: route.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }))
+        modeUsed: mode,
+        distanceMeters: feature.properties.distance,
+        durationSeconds: feature.properties.time * RV_PACE_MULTIPLIER,
+        points: coords
       };
     }
 
@@ -502,6 +530,7 @@
         return [{
           fromLabel: startLabel,
           toLabel: endLabel,
+          modeUsed: seg.modeUsed,
           points: seg.points,
           distanceMiles: seg.distanceMeters / 1609.344,
           durationHours: totalHours
@@ -522,6 +551,7 @@
         subLegs.push({
           fromLabel: i === 0 ? startLabel : `Split ${i} (${startLabel} → ${endLabel})`,
           toLabel: i === numSubLegs - 1 ? endLabel : `Split ${i + 1} (${startLabel} → ${endLabel})`,
+          modeUsed: seg.modeUsed,
           points: slice,
           distanceMiles: (seg.distanceMeters * fraction) / 1609.344,
           durationHours: totalHours * fraction
@@ -592,7 +622,7 @@
       const desc = `Rig: ${rig.height}ft H, ${rig.length}ft L, ${rig.weight}lbs${note ? " | Notes: " + note : ""}`;
 
       return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="FamilyRVTripPlanner-v2.1">
+<gpx version="1.1" creator="FamilyRVTripPlanner-Geoapify">
   <metadata>
     <name>${escapeXml(title)}</name>
     <desc>${escapeXml(desc)}</desc>
@@ -668,11 +698,12 @@ ${trkpts}
         let totalSeconds = 0;
         let combinedPoints = [];
         const allLegs = [];
+        const activeMode = pickGeoapifyMode(profile);
 
         for (let i = 0; i < chain.length - 1; i++) {
           const fromPt = chain[i];
           const toPt = chain[i + 1];
-          const seg = await fetchSegmentRoute(fromPt, toPt);
+          const seg = await fetchSegmentRoute(fromPt, toPt, profile);
           totalMeters += seg.distanceMeters;
           totalSeconds += seg.durationSeconds;
 
@@ -695,10 +726,10 @@ ${trkpts}
 
         document.getElementById("route-title").textContent = `${origin.label} → ${dest.label}`;
         document.getElementById("rig-summary").textContent =
-          `Rig: ${profile.height} ft H · ${profile.length} ft L · ${profile.weight.toLocaleString()} lbs` +
+          `Rig: ${profile.height} ft H · ${profile.length} ft L · ${profile.weight.toLocaleString()} lbs · Geoapify mode: ${activeMode}` +
           (stopNote ? ` · Notes: ${stopNote}` : "");
 
-        currentTripSlug = `rv-trip-v21-${dest.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+        currentTripSlug = `rv-trip-${dest.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
         currentFullGpx = buildGpx(`${origin.label} to ${dest.label}`, profile, stopNote, chain, combinedPoints);
 
         const legsContainer = document.getElementById("legs-container");
@@ -714,7 +745,7 @@ ${trkpts}
           card.innerHTML = `
             <div class="leg-header">
               <div class="leg-title">Leg ${legNum} of ${allLegs.length}</div>
-              <div class="leg-meta">${Math.round(leg.distanceMiles)} mi · ~${formatHours(leg.durationHours)} RV pace</div>
+              <div class="leg-meta">${Math.round(leg.distanceMiles)} mi · ~${formatHours(leg.durationHours)} RV pace (${leg.modeUsed})</div>
             </div>
             <div class="leg-route-line">${escapeXml(leg.fromLabel)} → ${escapeXml(leg.toLabel)}</div>
             <div class="leg-coords">
