@@ -477,6 +477,9 @@
     const STORAGE_KEY = "family_rv_planner_profile_geoapify";
     const RV_PACE_MULTIPLIER = 1.15;
 
+    let currentFullGpx = "";
+    let currentTripSlug = "family-rv-trip";
+
     function getMapSize() {
       const w = Math.min(1280, Math.max(640, window.innerWidth || 1024));
       const h = Math.min(900, Math.max(480, window.innerHeight || 768));
@@ -485,7 +488,12 @@
 
     function buildLocationMapBgUrl(lat, lng, zoom = 10) {
       const { w, h } = getMapSize();
-      return `https://maps.geoapify.com/v1/staticmap?style=osm-bright-grey&width=${w}&height=${h}&center=lonlat:${lng.toFixed(5)},${lat.toFixed(5)}&zoom=${zoom}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
+      return (
+        `https://maps.geoapify.com/v1/staticmap` +
+        `?style=osm-bright-grey&width=${w}&height=${h}` +
+        `&center=lonlat:${lng.toFixed(5)},${lat.toFixed(5)}&zoom=${zoom}` +
+        `&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`
+      );
     }
 
     function sampleRouteForBg(points, maxPts = 75) {
@@ -542,7 +550,12 @@
       }
       const markersParam = markerList.length ? `&markers=${encodeURIComponent(markerList.join("|"))}` : "";
 
-      return `https://maps.geoapify.com/v1/staticmap?style=osm-bright-grey&width=${w}&height=${h}&geometry=${encodeURIComponent(geomParam)}${markersParam}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
+      return (
+        `https://maps.geoapify.com/v1/staticmap` +
+        `?style=osm-bright-grey&width=${w}&height=${h}` +
+        `&geometry=${encodeURIComponent(geomParam)}${markersParam}` +
+        `&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`
+      );
     }
 
     function applyImageToBackground(url, statusText, fallbackLat, fallbackLng) {
@@ -662,12 +675,15 @@
     }
 
     async function geocodePlace(query) {
-      const url = `https://api.geoapify.com/v1/geocode/search?text=${encodeURIComponent(query)}&limit=1&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
+      const url =
+        `https://api.geoapify.com/v1/geocode/search` +
+        `?text=${encodeURIComponent(query)}&limit=1` +
+        `&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
       const res = await fetch(url);
-      if (!res.ok) throw new Error("Geoapify geocoding request failed.");
+      if (!res.ok) throw new Error(`Geoapify geocoding request failed (HTTP ${res.status}).`);
       const data = await res.json();
-      const feat = data.features && data.features[0];
-      if (!feat || !feat.geometry || !feat.geometry.coordinates) {
+      const feat = data?.features?.[0];
+      if (!feat || !feat.geometry || !Array.isArray(feat.geometry.coordinates)) {
         throw new Error(`Could not find "${query}". Try adding a city or state.`);
       }
       const [lng, lat] = feat.geometry.coordinates;
@@ -694,9 +710,11 @@
       });
     }
 
-    function pickGeoapifyMode(rig) {
-      const tonnes = (rig.weight || 0) * 0.000907185;
-      const meters = (rig.length || 0) * 0.3048;
+    // Convert lbs -> metric tonnes (1 short ton = 0.907185 metric tonnes)
+    // Convert ft -> meters (1 ft = 0.3048 meters)
+    function pickGeoapifyMode(rig = {}) {
+      const tonnes = (Number(rig.weight) || 0) * 0.000907185;
+      const meters = (Number(rig.length) || 0) * 0.3048;
 
       if (meters > 16.5) return "long_truck";
       if (tonnes <= 3.5) return "light_truck";
@@ -705,34 +723,51 @@
       return "heavy_truck";
     }
 
-    async function fetchSegmentRoute(startPt, endPt, rig) {
+    async function fetchSegmentRoute(startPt, endPt, rig = {}) {
       const mode = pickGeoapifyMode(rig);
       const waypoints = `${startPt.lat},${startPt.lng}|${endPt.lat},${endPt.lng}`;
-      const url = `https://api.geoapify.com/v1/routing?waypoints=${encodeURIComponent(waypoints)}&mode=${encodeURIComponent(mode)}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
+      const url =
+        `https://api.geoapify.com/v1/routing` +
+        `?waypoints=${encodeURIComponent(waypoints)}` +
+        `&mode=${encodeURIComponent(mode)}` +
+        `&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
 
       const res = await fetch(url);
-      if (!res.ok) throw new Error("Geoapify routing request failed.");
+      if (!res.ok) {
+        throw new Error(`Geoapify routing request failed (HTTP ${res.status}).`);
+      }
+
       const data = await res.json();
-      const feature = data.features && data.features[0];
-      if (!feature || !feature.properties) {
+      const feature = data?.features?.[0];
+      const props = feature?.properties;
+      const geom = feature?.geometry;
+
+      if (!feature || !props || typeof props.distance !== "number" || typeof props.time !== "number") {
         throw new Error(`No route returned from ${startPt.label} to ${endPt.label}.`);
       }
 
-      const coords = [];
-      const geom = feature.geometry;
-      if (geom && geom.type === "LineString") {
-        for (const [lng, lat] of geom.coordinates) coords.push({ lat, lng });
-      } else if (geom && geom.type === "MultiLineString") {
-        for (const line of geom.coordinates) {
-          for (const [lng, lat] of line) coords.push({ lat, lng });
+      const points = [];
+      if (geom?.type === "LineString" && Array.isArray(geom.coordinates)) {
+        for (const [lng, lat] of geom.coordinates) {
+          points.push({ lat, lng });
         }
+      } else if (geom?.type === "MultiLineString" && Array.isArray(geom.coordinates)) {
+        for (const line of geom.coordinates) {
+          for (const [lng, lat] of line) {
+            points.push({ lat, lng });
+          }
+        }
+      }
+
+      if (points.length < 2) {
+        throw new Error(`Incomplete route path from ${startPt.label} to ${endPt.label}.`);
       }
 
       return {
         modeUsed: mode,
-        distanceMeters: feature.properties.distance,
-        durationSeconds: feature.properties.time * RV_PACE_MULTIPLIER,
-        points: coords
+        distanceMeters: props.distance,
+        durationSeconds: props.time * RV_PACE_MULTIPLIER,
+        points
       };
     }
 
@@ -867,12 +902,6 @@ ${trkpts}
       return `${hrs}h ${mins}m`;
     }
 
-    loadSavedProfile();
-    applyCurrentLocationBackground();
-
-    let currentFullGpx = "";
-    let currentTripSlug = "family-rv-trip";
-
     document.getElementById("rv-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const destInput = document.getElementById("destination").value.trim();
@@ -934,6 +963,7 @@ ${trkpts}
         setRouteBackgroundMap(
           combinedPoints,
           origin,
+          dest,
           `Background map: showing planned route (${origin.label} → ${dest.label})`
         );
 
@@ -999,6 +1029,20 @@ ${trkpts}
       if (!currentFullGpx) return;
       downloadGpxFile(`${currentTripSlug}-full.gpx`, currentFullGpx);
     });
+
+    document.getElementById("reset-trip-btn").addEventListener("click", () => {
+      document.getElementById("destination").value = "";
+      document.getElementById("origin").value = "";
+      document.getElementById("stop-note").value = "";
+      document.getElementById("stops-list").innerHTML = "";
+      document.getElementById("legs-container").innerHTML = "";
+      document.getElementById("results").classList.add("hidden");
+      currentFullGpx = "";
+      applyCurrentLocationBackground();
+    });
+
+    loadSavedProfile();
+    applyCurrentLocationBackground();
   </script>
 </body>
 </html>
