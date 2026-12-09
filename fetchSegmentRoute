@@ -1,9 +1,10 @@
-const GEOAPIFY_API_KEY = "YOUR_GEOAPIFY_API_KEY_HERE";
+const GEOAPIFY_API_KEY = "8409da29ee054bc3a3253f08bc8ee64c";
 
 // Convert lbs -> metric tonnes (1 short ton = 0.907185 metric tonnes)
-function pickGeoapifyMode(rig) {
-  const tonnes = (rig.weight || 0) * 0.000907185;
-  const meters = (rig.length || 0) * 0.3048;
+// Convert ft -> meters (1 ft = 0.3048 meters)
+function pickGeoapifyMode(rig = {}) {
+  const tonnes = (Number(rig.weight) || 0) * 0.000907185;
+  const meters = (Number(rig.length) || 0) * 0.3048;
 
   if (meters > 16.5) return "long_truck";
   if (tonnes <= 3.5) return "light_truck";
@@ -12,33 +13,50 @@ function pickGeoapifyMode(rig) {
   return "heavy_truck";
 }
 
-async function fetchSegmentRoute(startPt, endPt, rig) {
+async function fetchSegmentRoute(startPt, endPt, rig = {}) {
   const mode = pickGeoapifyMode(rig);
   const waypoints = `${startPt.lat},${startPt.lng}|${endPt.lat},${endPt.lng}`;
-  const url = `https://api.geoapify.com/v1/routing?waypoints=${encodeURIComponent(waypoints)}&mode=${encodeURIComponent(mode)}&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
+  const url =
+    `https://api.geoapify.com/v1/routing` +
+    `?waypoints=${encodeURIComponent(waypoints)}` +
+    `&mode=${encodeURIComponent(mode)}` +
+    `&apiKey=${encodeURIComponent(GEOAPIFY_API_KEY)}`;
 
   const res = await fetch(url);
-  if (!res.ok) throw new Error("Geoapify routing request failed.");
-  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(`Geoapify routing request failed (HTTP ${res.status}).`);
+  }
 
-  const feature = data.features && data.features[0];
-  if (!feature) {
+  const data = await res.json();
+  const feature = data?.features?.[0];
+  const props = feature?.properties;
+  const geom = feature?.geometry;
+
+  if (!feature || !props || typeof props.distance !== "number" || typeof props.time !== "number") {
     throw new Error(`No route returned from ${startPt.label} to ${endPt.label}.`);
   }
 
-  const coords = [];
-  const geom = feature.geometry;
-  if (geom.type === "LineString") {
-    for (const [lng, lat] of geom.coordinates) coords.push({ lat, lng });
-  } else if (geom.type === "MultiLineString") {
+  const points = [];
+  if (geom?.type === "LineString" && Array.isArray(geom.coordinates)) {
+    for (const [lng, lat] of geom.coordinates) {
+      points.push({ lat, lng });
+    }
+  } else if (geom?.type === "MultiLineString" && Array.isArray(geom.coordinates)) {
     for (const line of geom.coordinates) {
-      for (const [lng, lat] of line) coords.push({ lat, lng });
+      for (const [lng, lat] of line) {
+        points.push({ lat, lng });
+      }
     }
   }
 
+  if (points.length < 2) {
+    throw new Error(`Incomplete route path from ${startPt.label} to ${endPt.label}.`);
+  }
+
   return {
-    distanceMeters: feature.properties.distance,
-    durationSeconds: feature.properties.time * RV_PACE_MULTIPLIER,
-    points: coords
+    modeUsed: mode,
+    distanceMeters: props.distance,
+    durationSeconds: props.time * RV_PACE_MULTIPLIER,
+    points
   };
 }
